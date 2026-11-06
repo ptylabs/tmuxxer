@@ -30,6 +30,16 @@ On macOS, install both with Homebrew:
 brew install tmux fzf
 ```
 
+On Windows, use PowerShell with [psmux](https://github.com/psmux/psmux) (a tmux-compatible multiplexer) and fzf:
+
+```powershell
+winget install psmux fzf
+cargo install tmuxxer
+tmuxxer init   # adds a Ctrl+f PSReadLine binding to your $PROFILE
+```
+
+tmuxxer uses `tmux` if it is on `PATH` (psmux installs a `tmux.exe` alias) and falls back to `psmux`.
+
 > **Note:** Docker is optional. When Docker is available and enabled in config, running containers can appear in the picker. Rust is only required when building from source.
 
 ## Install
