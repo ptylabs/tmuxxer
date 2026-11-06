@@ -81,3 +81,19 @@ fn block_span_includes_trailing_newline() {
         "# >>> tmuxxer >>>\nold\n# <<< tmuxxer <<<\n"
     );
 }
+
+#[test]
+fn powershell_is_detected_and_binds_psreadline_chord() {
+    assert_eq!(
+        Shell::from_path(r"C:\Program Files\PowerShell\pwsh.exe"),
+        Some(Shell::PowerShell)
+    );
+    assert_eq!(Shell::from_path("powershell"), Some(Shell::PowerShell));
+
+    let command = shell_command(Shell::PowerShell, Path::new("C:/Users/o'neil/tmuxxer.exe"));
+    assert_eq!(command, "& 'C:/Users/o''neil/tmuxxer.exe' sessionize");
+    let block = binding_block(Shell::PowerShell, &command);
+    assert!(block.contains("Set-PSReadLineKeyHandler -Chord 'Ctrl+f'"));
+    assert!(block.contains(&command));
+    assert!(block.starts_with(MARKER_START));
+}

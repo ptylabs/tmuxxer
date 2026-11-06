@@ -1,5 +1,8 @@
 use std::env;
-use std::io::{self, IsTerminal};
+use std::io;
+#[cfg(unix)]
+use std::io::IsTerminal;
+#[cfg(unix)]
 use std::os::fd::AsFd;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -24,6 +27,26 @@ impl From<TmuxError> for io::Error {
             io::Error::other(error)
         }
     }
+}
+
+/// Name of the tmux-compatible executable: `tmux`, or `psmux` on Windows
+/// when only psmux is installed.
+pub fn program() -> &'static str {
+    static PROGRAM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        if cfg!(windows) && !on_path("tmux") && on_path("psmux") {
+            "psmux"
+        } else {
+            "tmux"
+        }
+    })
+}
+
+fn on_path(name: &str) -> bool {
+    let Some(paths) = env::var_os("PATH") else {
+        return false;
+    };
+    env::split_paths(&paths).any(|dir| dir.join(format!("{name}.exe")).is_file())
 }
 
 pub trait TmuxCommand {
@@ -51,7 +74,7 @@ impl TmuxCommand for SystemTmux {
     }
 
     fn server_running(&self) -> bool {
-        Command::new("tmux")
+        Command::new(program())
             .args(["list-sessions"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -61,7 +84,7 @@ impl TmuxCommand for SystemTmux {
     }
 
     fn sessions(&self) -> Vec<String> {
-        let output = Command::new("tmux")
+        let output = Command::new(program())
             .args(["list-sessions", "-F", "#{session_name}"])
             .output();
 
@@ -77,7 +100,7 @@ impl TmuxCommand for SystemTmux {
     }
 
     fn has_session(&self, name: &str) -> bool {
-        Command::new("tmux")
+        Command::new(program())
             .args(["has-session", "-t", name])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -88,7 +111,7 @@ impl TmuxCommand for SystemTmux {
 
     fn new_session(&self, name: &str, dir: &Path, detached: bool) -> Result<(), TmuxError> {
         let dir = dir.to_string_lossy();
-        let mut cmd = Command::new("tmux");
+        let mut cmd = Command::new(program());
         cmd.arg("new-session");
         if detached {
             cmd.arg("-d");
@@ -114,7 +137,7 @@ impl TmuxCommand for SystemTmux {
         command: &str,
         detached: bool,
     ) -> Result<(), TmuxError> {
-        let mut cmd = Command::new("tmux");
+        let mut cmd = Command::new(program());
         cmd.arg("new-session");
         if detached {
             cmd.arg("-d");
@@ -135,7 +158,7 @@ impl TmuxCommand for SystemTmux {
     }
 
     fn switch_client(&self, name: &str) -> Result<(), TmuxError> {
-        let status = Command::new("tmux")
+        let status = Command::new(program())
             .args(["switch-client", "-t", name])
             .status()?;
         if status.success() {
@@ -149,7 +172,7 @@ impl TmuxCommand for SystemTmux {
     }
 
     fn attach(&self, name: &str) -> Result<(), TmuxError> {
-        let mut cmd = Command::new("tmux");
+        let mut cmd = Command::new(program());
         cmd.args(["attach", "-t", name]);
         connect_terminal_input(&mut cmd)?;
         let status = cmd.status()?;
@@ -164,6 +187,7 @@ impl TmuxCommand for SystemTmux {
     }
 }
 
+#[cfg(unix)]
 fn connect_terminal_input(cmd: &mut Command) -> io::Result<()> {
     // ZLE disconnects stdin. Duplicate a real terminal descriptor instead of
     // opening /dev/tty, which tmux explicitly rejects as a client terminal.
@@ -176,5 +200,11 @@ fn connect_terminal_input(cmd: &mut Command) -> io::Result<()> {
             "tmux requires a terminal to attach a client",
         ));
     }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn connect_terminal_input(_cmd: &mut Command) -> io::Result<()> {
+    // Windows shells (PowerShell) keep the console attached; psmux inherits it.
     Ok(())
 }

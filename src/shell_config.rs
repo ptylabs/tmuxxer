@@ -13,6 +13,7 @@ pub enum Shell {
     Zsh,
     Fish,
     Nushell,
+    PowerShell,
 }
 
 impl Shell {
@@ -26,17 +27,19 @@ impl Shell {
 
     pub fn from_path(path: &str) -> Option<Self> {
         let name = path
-            .rsplit('/')
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or(path)
             .trim()
-            .trim_start_matches('-');
+            .trim_start_matches('-')
+            .trim_end_matches(".exe");
 
         match name {
             "bash" => Some(Self::Bash),
             "zsh" => Some(Self::Zsh),
             "fish" | "fsh" => Some(Self::Fish),
             "nu" | "nushell" => Some(Self::Nushell),
+            "pwsh" | "powershell" => Some(Self::PowerShell),
             _ => None,
         }
     }
@@ -47,6 +50,7 @@ impl Shell {
             Self::Zsh => "Zsh",
             Self::Fish => "Fish",
             Self::Nushell => "Nushell",
+            Self::PowerShell => "PowerShell",
         }
     }
 
@@ -56,6 +60,7 @@ impl Shell {
             Self::Zsh => "zsh",
             Self::Fish => "fish",
             Self::Nushell => "nushell",
+            Self::PowerShell => "powershell",
         }
     }
 
@@ -71,16 +76,20 @@ impl Shell {
                 .join(".zshrc"),
             Self::Fish => xdg_config_dir(&home).join("fish").join("config.fish"),
             Self::Nushell => xdg_config_dir(&home).join("nushell").join("config.nu"),
+            Self::PowerShell => return powershell_profile(&home),
         })
     }
 
     pub fn reload_hint(self) -> io::Result<String> {
+        if self == Self::PowerShell {
+            return Ok(". $PROFILE".to_string());
+        }
         Ok(format!("source {}", display_user_path(&self.rc_path()?)))
     }
 }
 
 pub fn supported_shell_names() -> &'static str {
-    "bash, zsh, fish, nushell"
+    "bash, zsh, fish, nushell, powershell"
 }
 
 pub fn install_ctrl_f_binding(shell: Shell) -> io::Result<PathBuf> {
@@ -152,6 +161,18 @@ if status is-interactive\n\
 end\n\
 {MARKER_END}\n"
         ),
+        Shell::PowerShell => format!(
+            "{MARKER_START}
+if (Get-Module -ListAvailable PSReadLine) {{
+    Set-PSReadLineKeyHandler -Chord 'Ctrl+f' -BriefDescription 'tmuxxer' -ScriptBlock {{
+        [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+        {command}
+        [Microsoft.PowerShell.PSConsoleReadLine]::InvokePrompt()
+    }}
+}}
+{MARKER_END}
+"
+        ),
         Shell::Nushell => format!(
             "{MARKER_START}\n\
 $env.config = ($env.config | upsert keybindings (\n\
@@ -178,6 +199,7 @@ fn shell_command(shell: Shell, tmuxxer: &Path) -> String {
         }
         Shell::Fish => format!("command {} sessionize", fish_quote(&tmuxxer)),
         Shell::Nushell => format!("run-external {} sessionize", nu_quote(&tmuxxer)),
+        Shell::PowerShell => format!("& {} sessionize", ps_quote(&tmuxxer)),
     }
 }
 
@@ -192,6 +214,31 @@ fn fish_quote(value: &str) -> String {
     }
     quoted.push('\'');
     quoted
+}
+
+fn ps_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+/// Ask PowerShell itself for `$PROFILE` (handles OneDrive-redirected Documents),
+/// falling back to the conventional location.
+fn powershell_profile(home: &Path) -> io::Result<PathBuf> {
+    for exe in ["pwsh", "powershell"] {
+        let output = std::process::Command::new(exe)
+            .args(["-NoProfile", "-Command", "$PROFILE.CurrentUserCurrentHost"])
+            .output();
+        if let Ok(output) = output {
+            let text = String::from_utf8_lossy(&output.stdout);
+            let line = text.trim();
+            if output.status.success() && !line.is_empty() {
+                return Ok(PathBuf::from(line));
+            }
+        }
+    }
+    Ok(home
+        .join("Documents")
+        .join("PowerShell")
+        .join("Microsoft.PowerShell_profile.ps1"))
 }
 
 fn nu_quote(value: &str) -> String {
@@ -254,7 +301,16 @@ fn detect_parent_shell() -> Option<Shell> {
     Shell::from_path(&String::from_utf8_lossy(&output.stdout))
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+fn detect_parent_shell() -> Option<Shell> {
+    // Native Windows: PowerShell unless a POSIX shell exported SHELL.
+    env::var("SHELL")
+        .ok()
+        .and_then(|path| Shell::from_path(&path))
+        .or(Some(Shell::PowerShell))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn detect_parent_shell() -> Option<Shell> {
     None
 }

@@ -388,7 +388,15 @@ pub fn load_or_suggest_init() -> io::Result<Config> {
 }
 
 pub fn home_dir() -> Option<PathBuf> {
-    env::var_os("HOME").map(PathBuf::from)
+    env::var_os("HOME")
+        .or_else(|| {
+            if cfg!(windows) {
+                env::var_os("USERPROFILE")
+            } else {
+                None
+            }
+        })
+        .map(PathBuf::from)
 }
 
 pub fn parse_bool(value: &str) -> Option<bool> {

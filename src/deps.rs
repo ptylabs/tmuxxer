@@ -6,14 +6,24 @@ pub fn ensure_tools() -> Result<(), String> {
     let mut tmux = false;
     let mut fzf = false;
     for dir in env::split_paths(&search_path) {
-        tmux = tmux || is_executable(&dir.join("tmux"));
-        fzf = fzf || is_executable(&dir.join("fzf"));
+        tmux = tmux || has_tool(&dir, "tmux") || has_tool(&dir, "psmux");
+        fzf = fzf || has_tool(&dir, "fzf");
         if tmux && fzf {
             return Ok(());
         }
     }
     let missing = if tmux { "fzf" } else { "tmux" };
     Err(format!("{missing} not found on PATH (install {missing})"))
+}
+
+fn has_tool(dir: &Path, name: &str) -> bool {
+    if is_executable(&dir.join(name)) {
+        return true;
+    }
+    cfg!(windows)
+        && ["exe", "cmd", "bat"]
+            .iter()
+            .any(|ext| is_executable(&dir.join(format!("{name}.{ext}"))))
 }
 
 fn is_executable(path: &Path) -> bool {

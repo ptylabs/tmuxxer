@@ -59,7 +59,7 @@ pub fn install_ctrl_f_binding() -> io::Result<PathBuf> {
 }
 
 pub fn reload_config(path: &Path) -> io::Result<()> {
-    let status = Command::new("tmux").arg("source-file").arg(path).status()?;
+    let status = Command::new(crate::tmux::program()).arg("source-file").arg(path).status()?;
     if status.success() {
         Ok(())
     } else {
@@ -75,7 +75,7 @@ fn loaded_user_config_path() -> Option<PathBuf> {
 }
 
 fn loaded_user_config_paths() -> Vec<PathBuf> {
-    let output = Command::new("tmux")
+    let output = Command::new(crate::tmux::program())
         .args(["display-message", "-p", "#{config_files}"])
         .output()
         .ok();

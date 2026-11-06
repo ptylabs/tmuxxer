@@ -4,12 +4,21 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 pub fn resolve_tmuxxer() -> io::Result<PathBuf> {
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg("command -v tmuxxer")
-        .output()?;
+    let output = if cfg!(windows) {
+        Command::new("where.exe").arg("tmuxxer").output()?
+    } else {
+        Command::new("sh")
+            .arg("-c")
+            .arg("command -v tmuxxer")
+            .output()?
+    };
     let path_candidate = if output.status.success() {
-        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        let path = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         if path.is_empty() {
             None
         } else {
@@ -60,7 +69,7 @@ fn durable_tmuxxer_path(path: PathBuf) -> Option<PathBuf> {
 fn is_tmuxxer_executable(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "tmuxxer")
+        .is_some_and(|name| name == "tmuxxer" || (cfg!(windows) && name == "tmuxxer.exe"))
 }
 
 fn is_cargo_target_executable(path: &Path) -> bool {
